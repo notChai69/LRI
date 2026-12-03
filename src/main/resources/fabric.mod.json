@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "lri",
+  "version": "${version}",
+  "name": "LRI",
+  "description": "Lightweight Recipe Index — a fast, low-overhead item list and recipe viewer: recipes for every station, drop sources, trades, inventory search highlight.",
+  "authors": [
+    "IvanChai"
+  ],
+  "entrypoints": {
+    "main": [
+      "dev.grach.lri.Lri"
+    ],
+    "client": [
+      "dev.grach.lri.LriClient"
+    ]
+  },
+  "mixins": [
+    "lri.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": ">=0.166.2",
+    "minecraft": "26.3",
+    "java": ">=25"
+  },
+  "icon": "assets/lri/icon.png",
+  "license": "MIT"
+}
