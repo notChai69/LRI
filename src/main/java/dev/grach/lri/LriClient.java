@@ -34,6 +34,7 @@ public final class LriClient implements ClientModInitializer {
     static final KeyMapping OPEN = new KeyMapping("key.lri.open", InputConstants.KEY_I, CATEGORY);
     static final KeyMapping RECIPE = new KeyMapping("key.lri.recipe", InputConstants.KEY_R, CATEGORY);
     static final KeyMapping USES = new KeyMapping("key.lri.uses", InputConstants.KEY_U, CATEGORY);
+    static final KeyMapping FAVORITE = new KeyMapping("key.lri.favorite", InputConstants.KEY_A, CATEGORY);
 
     private static View containerView;
     private static String lastQuery = "";
@@ -44,6 +45,7 @@ public final class LriClient implements ClientModInitializer {
         KeyMappingHelper.registerKeyMapping(OPEN);
         KeyMappingHelper.registerKeyMapping(RECIPE);
         KeyMappingHelper.registerKeyMapping(USES);
+        KeyMappingHelper.registerKeyMapping(FAVORITE);
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             ITEMS.tick(mc);
             RECIPES.tick(mc);
@@ -94,6 +96,20 @@ public final class LriClient implements ClientModInitializer {
                 new net.minecraft.client.input.MouseButtonInfo(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT, 0)));
     }
 
+    static void queryOn(Screen screen, String query) {
+        if (containerView != null && containerView.screen == screen) containerView.sidebar.setQuery(query);
+    }
+
+    static void favoriteOn(Screen screen, net.minecraft.world.item.ItemStack stack, String recipeKey) {
+        if (containerView != null && containerView.screen == screen) {
+            containerView.openFavorite(new Favorites.Entry(stack, recipeKey), false);
+        }
+    }
+
+    static boolean favoritesVisibleOn(Screen screen) {
+        return containerView != null && containerView.screen == screen && containerView.favorites.visible();
+    }
+
     static void closeOn(Screen screen) {
         if (containerView != null && containerView.screen == screen) containerView.recipe = null;
     }
@@ -129,6 +145,7 @@ public final class LriClient implements ClientModInitializer {
         private final Screen screen;
         private final ContainerScreenAccessor container;
         private final ItemSidebar sidebar;
+        private final FavoritesPanel favorites;
         private Browser recipe;
         private SettingsPanel settings;
         private boolean drawer;
@@ -138,6 +155,7 @@ public final class LriClient implements ClientModInitializer {
             this.screen = screen;
             this.container = screen instanceof AbstractContainerScreen<?> ? (ContainerScreenAccessor) screen : null;
             sidebar = new ItemSidebar(screen.getFont(), ShelfConfig.v.rememberSearch ? lastQuery : "", () -> settings = new SettingsPanel(screen.getFont()));
+            favorites = new FavoritesPanel(screen.getFont(), this::openFavorite);
             layout();
         }
 
@@ -148,11 +166,59 @@ public final class LriClient implements ClientModInitializer {
             else if (left) available = container.lri$leftPos() - 6 - 7;
             else available = screen.width - 7 - container.lri$leftPos() - container.lri$imageWidth() - 6;
             sidebar.layout(left ? 7 : screen.width - 7, left, available, screen.height, container == null || drawer);
+            // favorites live on the opposite side
+            int favAvailable;
+            if (drawer) favAvailable = 0;
+            else if (container == null) favAvailable = screen.width - 14 - (sidebar.visible() ? sidebar.right() - sidebar.left() + 8 : 0);
+            else if (left) favAvailable = screen.width - 7 - container.lri$leftPos() - container.lri$imageWidth() - 6;
+            else favAvailable = container.lri$leftPos() - 6 - 7;
+            favorites.layout(left ? screen.width - 7 : 7, !left, favAvailable, screen.height);
         }
 
-        /** Recipe window area: the screen minus the item list. */
-        private int recipeLeft() { return sidebar.visible() && ShelfConfig.v.side == ShelfConfig.Side.LEFT ? sidebar.right() + 4 : 0; }
-        private int recipeRight() { return sidebar.visible() && ShelfConfig.v.side == ShelfConfig.Side.RIGHT ? sidebar.left() - 4 : screen.width; }
+        /** Recipe window area: the screen minus the item list and the favorites. */
+        private int recipeLeft() {
+            boolean left = ShelfConfig.v.side == ShelfConfig.Side.LEFT;
+            if (left) return sidebar.visible() ? sidebar.right() + 4 : 0;
+            return favorites.visible() ? favorites.right() + 4 : 0;
+        }
+
+        private int recipeRight() {
+            boolean left = ShelfConfig.v.side == ShelfConfig.Side.LEFT;
+            if (!left) return sidebar.visible() ? sidebar.left() - 4 : screen.width;
+            return favorites.visible() ? favorites.left() - 4 : screen.width;
+        }
+
+        void openFavorite(Favorites.Entry entry, boolean uses) {
+            open(entry.stack(), uses);
+            if (!uses && entry.isRecipe() && recipe != null) recipe.focus(entry.recipeKey());
+        }
+
+        /** A key: bookmark whatever item is under the mouse (list, favorites, recipe window, container slot). */
+        private boolean favoriteKey(double mx, double my) {
+            int index = favorites.indexAt(mx, my);
+            if (index >= 0) {
+                Favorites.remove(index);
+                return true;
+            }
+            var listed = sidebar.itemAt(mx, my);
+            if (!listed.isEmpty()) {
+                Favorites.toggleItem(listed);
+                return true;
+            }
+            if (recipe != null) {
+                var hot = recipe.hovered(mx, my);
+                if (!hot.isEmpty()) Favorites.toggleItem(hot);
+                return true;
+            }
+            if (container != null) {
+                var slot = container.lri$hoveredSlot();
+                if (slot != null && slot.hasItem()) {
+                    Favorites.toggleItem(slot.getItem());
+                    return true;
+                }
+            }
+            return false;
+        }
 
         /** EMI-style search highlight: darken container slots whose item doesn't match the query. */
         private void highlight(GuiGraphicsExtractor g) {
@@ -179,16 +245,19 @@ public final class LriClient implements ClientModInitializer {
             if (settings != null) {
                 if (recipe != null) recipe.draw(g, recipeLeft(), recipeRight(), screen.width, screen.height, -1, -1);
                 else if (sidebar.visible()) sidebar.draw(g, -1, -1, partial);
+                if (recipe == null) favorites.draw(g, -1, -1);
                 settings.draw(g, screen.width, screen.height, mx, my);
                 return;
             }
             if (recipe != null) {
                 if (sidebar.visible()) sidebar.draw(g, mx, my, partial);
                 recipe.draw(g, recipeLeft(), recipeRight(), screen.width, screen.height, mx, my);
+                favorites.draw(g, mx, my);
                 return;
             }
             if (sidebar.visible()) {
                 sidebar.draw(g, mx, my, partial);
+                favorites.draw(g, mx, my);
             } else {
                 g.nextStratum();
                 var box = drawerButton();
@@ -231,6 +300,7 @@ public final class LriClient implements ClientModInitializer {
                     } else sidebar.key(event);
                     return true;
                 }
+                if (FAVORITE.matches(event) && favoriteKey(mouseX(mc), mouseY(mc))) return true;
                 if (USES.matches(event) || RECIPE.matches(event)) {
                     var listed = sidebar.itemAt(mouseX(mc), mouseY(mc));
                     if (!listed.isEmpty()) {
@@ -250,6 +320,8 @@ public final class LriClient implements ClientModInitializer {
             boolean lookup = uses || RECIPE.matches(event);
             if (lookup) {
                 var listed = sidebar.itemAt(mouseX(mc), mouseY(mc));
+                var favorite = favorites.entryAt(mouseX(mc), mouseY(mc));
+                if (listed.isEmpty() && favorite != null) listed = favorite.stack();
                 if (!listed.isEmpty()) {
                     open(listed, uses);
                     return true;
@@ -266,6 +338,7 @@ public final class LriClient implements ClientModInitializer {
                 return true;
             }
             if (screen.isInputCaptured() || screen.getFocused() instanceof EditBox box && box.isFocused()) return false;
+            if (FAVORITE.matches(event) && favoriteKey(mouseX(mc), mouseY(mc))) return true;
             if (OPEN.matches(event) || event.key() == InputConstants.KEY_F && event.hasControlDown()) {
                 focusSearch();
                 return true;
@@ -293,6 +366,10 @@ public final class LriClient implements ClientModInitializer {
             boolean consume = true;
             if (settings != null) {
                 if (!settings.click(event)) settings = null;
+            } else if (favorites.contains(event.x(), event.y())) {
+                screen.setFocused(null);
+                sidebar.blur();
+                favorites.click(event);
             } else if (sidebar.contains(event.x(), event.y())) {
                 screen.setFocused(null);
                 var item = sidebar.itemAt(event.x(), event.y());
@@ -321,6 +398,7 @@ public final class LriClient implements ClientModInitializer {
             boolean captured = (capturedButtons & mask) != 0;
             capturedButtons &= ~mask;
             if (settings != null) settings.release();
+            if (captured && favorites.busy()) favorites.release(event);
             if (captured && sidebar.focused()) sidebar.release(event);
             return captured || modal();
         }
@@ -328,6 +406,7 @@ public final class LriClient implements ClientModInitializer {
         boolean drag(MouseButtonEvent event, double dx, double dy) {
             boolean captured = (capturedButtons & (1 << event.button())) != 0;
             if (settings != null) settings.drag(event);
+            if (captured && favorites.busy()) favorites.drag(event);
             if (captured && sidebar.focused()) sidebar.drag(event, dx, dy);
             return captured || modal();
         }
@@ -339,6 +418,10 @@ public final class LriClient implements ClientModInitializer {
             }
             if (sidebar.contains(x, y)) {
                 sidebar.page((int) Math.signum(-dy));
+                return true;
+            }
+            if (favorites.contains(x, y)) {
+                favorites.page((int) Math.signum(-dy));
                 return true;
             }
             if (recipe != null) {

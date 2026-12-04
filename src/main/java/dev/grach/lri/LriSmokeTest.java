@@ -28,8 +28,8 @@ import java.util.Arrays;
 
 final class LriSmokeTest {
     private static final long RUN = System.currentTimeMillis();
-    private static int phase, wait, timeout;
-    private static BlockPos chest;
+    private static int phase, wait, timeout, idle;
+    private static BlockPos chest, table;
     private static AbstractContainerScreen<?> container;
     private static final RecipeIndex FALLBACK = new RecipeIndex();
 
@@ -37,7 +37,7 @@ final class LriSmokeTest {
 
     static void tick(Minecraft mc) {
         try {
-            if (++timeout > 2400) throw new IllegalStateException("Client test timed out");
+            if (++timeout > 4000) throw new IllegalStateException("Client test timed out");
             if (phase == 0) {
                 if (mc.gui.screen() instanceof AccessibilityOnboardingScreen) {
                     mc.options.onboardAccessibility = false;
@@ -221,9 +221,118 @@ final class LriSmokeTest {
                 case 23 -> {
                     photo(mc, "settings");
                     ShelfConfig.v.searchHighlight = false;
+                    container.onClose();
+                    var at = chest.getX() + " " + chest.getY() + " " + chest.getZ();
+                    mc.player.connection.sendCommand("time set 6000");
+                    mc.player.connection.sendCommand("weather clear");
+                    String[] chestItems = {"diamond 12", "iron_ingot 37", "gold_ingot 9", "redstone 48", "oak_log 64", "cobblestone 64",
+                            "glass 20", "obsidian 6", "nether_star", "blaze_rod 4", "ender_pearl 8", "string 15", "coal 30", "copper_ingot 22",
+                            "emerald 5", "lapis_lazuli 18", "quartz 25", "slime_ball 7", "leather 11", "book 3", "feather 9", "gunpowder 6",
+                            "bone 14", "nether_wart 10"};
+                    for (int i = 0; i < chestItems.length; i++)
+                        mc.player.connection.sendCommand("item replace block " + at + " container." + (i + 3) + " with minecraft:" + chestItems[i]);
+                    String[] inv = {"air", "diamond_pickaxe", "bow", "torch 64", "bread 16", "oak_planks 48", "crafting_table", "furnace", "shield",
+                            "iron_chestplate", "golden_apple 2", "arrow 40", "stone_bricks 64", "bucket", "water_bucket", "compass", "clock", "map",
+                            "spyglass", "brewing_stand", "anvil", "enchanting_table", "potion", "flint_and_steel", "shears", "fishing_rod", "lantern 12"};
+                    for (int i = 0; i < inv.length; i++)
+                        mc.player.connection.sendCommand("item replace entity @s " + (i < 9 ? "hotbar." + i : "inventory." + (i - 9)) + " with minecraft:" + inv[i]);
+                }
+                case 24 -> {
+                    if (++idle < 22) return; // let chat feedback and toasts fade out
+                    mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
+                            new BlockHitResult(Vec3.atCenterOf(chest), Direction.UP, chest, false));
+                }
+                case 25 -> {
+                    check(mc.gui.screen() instanceof AbstractContainerScreen<?>, "reopen the filled chest");
+                    container = (AbstractContainerScreen<?>) mc.gui.screen();
+                    LriClient.queryOn(container, "");
+                    move(mc, 2, 2);
+                }
+                case 26 -> {
+                    photo(mc, "show-sidebar");
+                    LriClient.openOn(container, Items.BEACON.getDefaultInstance(), false);
+                }
+                case 27 -> {
+                    photo(mc, "show-craft");
+                    LriClient.openOn(container, Items.IRON_INGOT.getDefaultInstance(), true);
+                }
+                case 28 -> {
+                    photo(mc, "show-uses");
+                    LriClient.openOn(container, Items.IRON_INGOT.getDefaultInstance(), false);
+                    LriClient.stationTabClickOn(container, 1);
+                }
+                case 29 -> {
+                    photo(mc, "show-furnace");
+                    LriClient.openOn(container, Items.NETHER_WART.getDefaultInstance(), true);
+                    LriClient.stationTabClickOn(container, 1);
+                }
+                case 30 -> {
+                    photo(mc, "show-brewing");
+                    LriClient.openOn(container, Items.GUNPOWDER.getDefaultInstance(), false);
+                }
+                case 31 -> {
+                    photo(mc, "show-obtain");
+                    LriClient.openOn(container, Items.TRIDENT.getDefaultInstance(), false);
+                }
+                case 32 -> {
+                    photo(mc, "show-trident");
+                    LriClient.closeOn(container);
+                    LriClient.queryOn(container, "алмаз");
+                    ShelfConfig.v.searchHighlight = true;
+                }
+                case 33 -> {
+                    photo(mc, "show-highlight");
+                    ShelfConfig.v.searchHighlight = false;
+                    LriClient.queryOn(container, "");
+                    LriClient.settingsOn(container);
+                }
+                case 34 -> {
+                    photo(mc, "show-settings");
+                    container.onClose();
+                    table = chest.offset(-2, 0, 0);
+                    mc.player.connection.sendCommand("setblock " + table.getX() + " " + table.getY() + " " + table.getZ() + " minecraft:crafting_table");
+                    mc.player.connection.sendCommand("give @s minecraft:stick 5");
+                    idle = 0;
+                }
+                case 35 -> {
+                    if (++idle < 10) return;
+                    mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND,
+                            new BlockHitResult(Vec3.atCenterOf(table), Direction.UP, table, false));
+                }
+                case 36 -> {
+                    check(mc.gui.screen() instanceof AbstractContainerScreen<?> s
+                            && s.getMenu() instanceof net.minecraft.world.inventory.CraftingMenu, "open a crafting table");
+                    container = (AbstractContainerScreen<?>) mc.gui.screen();
+                    var pickaxe = Items.WOODEN_PICKAXE.getDefaultInstance();
+                    var recipe = LriClient.RECIPES.forItem(pickaxe, false).stream()
+                            .filter(r -> r.kind() == RecipeIndex.Kind.SHAPED).findFirst().orElseThrow();
+                    var torch = LriClient.RECIPES.forItem(Items.BEACON.getDefaultInstance(), false).getFirst();
+                    check(RecipeTransfer.check(recipe).ready(), "planks + sticks are enough for a wooden pickaxe");
+                    check(RecipeTransfer.check(torch).status() == RecipeTransfer.Status.MISSING
+                            && RecipeTransfer.check(torch).missingItems().stream().anyMatch(i -> i.is(Items.NETHER_STAR)), "beacon reports the missing nether star");
+                    if (!Favorites.hasRecipe(pickaxe, recipe)) Favorites.toggleRecipe(pickaxe, recipe);
+                    if (!Favorites.hasItem(Items.DIAMOND.getDefaultInstance())) Favorites.toggleItem(Items.DIAMOND.getDefaultInstance());
+                    check(Favorites.hasRecipe(pickaxe, recipe), "pin the recipe to favorites");
+                    check(LriClient.favoritesVisibleOn(container), "favorites panel is visible next to the crafting table");
+                    LriClient.favoriteOn(container, pickaxe, Favorites.key(recipe));
+                    move(mc, 4, 4);
+                }
+                case 37 -> {
+                    check(LriClient.showingOn(container) && LriClient.stationOn(container) == Items.CRAFTING_TABLE, "favorite opens its pinned recipe");
+                    photo(mc, "favorite-recipe");
+                    var recipe = LriClient.RECIPES.forItem(Items.WOODEN_PICKAXE.getDefaultInstance(), false).stream()
+                            .filter(r -> r.kind() == RecipeIndex.Kind.SHAPED).findFirst().orElseThrow();
+                    check(RecipeTransfer.transfer(recipe, false), "transfer clicks the recipe into the grid");
+                    LriClient.closeOn(container);
+                }
+                case 38 -> {
+                    var menu = (net.minecraft.world.inventory.CraftingMenu) container.getMenu();
+                    check(menu.getResultSlot().getItem().is(Items.WOODEN_PICKAXE), "the grid crafts a wooden pickaxe after the transfer");
+                    check(menu.getCarried().isEmpty(), "nothing left on the cursor");
+                    photo(mc, "transfer");
                     Lri.LOG.info("[Lri test] PASS");
                 }
-                case 24 -> mc.stop();
+                case 39 -> mc.stop();
                 default -> throw new IllegalStateException("Unexpected test phase " + phase);
             }
             phase++;

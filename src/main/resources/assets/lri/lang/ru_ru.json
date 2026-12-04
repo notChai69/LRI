@@ -250,5 +250,21 @@
   "lri.settings.reset": "Сбросить",
   "lri.settings.done": "Готово",
   "lri.highlight_hint": "Двойной клик — подсветка поиска в инвентаре",
-  "lri.highlight_on": "Подсветка в инвентаре включена (двойной клик — выключить)"
+  "lri.highlight_on": "Подсветка в инвентаре включена (двойной клик — выключить)",
+  "key.lri.favorite": "Добавить в избранное",
+  "lri.favorites": "Избранное",
+  "lri.favorites.empty": "Нажми ☆ на рецепте, чтобы закрепить его, или A над любым предметом. Перетаскивай для порядка, Shift+клик — убрать.",
+  "lri.favorite.add": "Закрепить рецепт в избранном",
+  "lri.favorite.remove": "Убрать из избранного",
+  "lri.favorite.item_add": "Предмет в избранное (A)",
+  "lri.favorite.item_remove": "Убрать предмет из избранного",
+  "lri.transfer.ready": "Выложить рецепт на верстак",
+  "lri.transfer.all": "Shift+клик — сколько хватит",
+  "lri.transfer.missing": "Не хватает:",
+  "lri.transfer.too_big": "Не влезает в эту сетку — нужен верстак",
+  "lri.transfer.no_grid": "Открой верстак, чтобы выложить рецепт",
+  "lri.transfer.full": "Нет места в инвентаре, чтобы очистить сетку",
+  "lri.settings.favorites": "Избранное",
+  "lri.settings.favorites_panel": "Показывать панель избранного",
+  "lri.settings.favorite_columns": "Колонки избранного"
 }

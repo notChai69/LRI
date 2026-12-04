@@ -77,6 +77,10 @@ final class ItemSidebar {
     boolean focused() { return search.isFocused(); }
     void focus() { if (visible()) search.setFocused(true); }
     void blur() { search.setFocused(false); }
+    void setQuery(String value) {
+        search.setValue(value);
+        search.moveCursorToStart(false);
+    }
 
     private Box field() { return new Box(bounds.x(), bounds.y(), bounds.w() - 19, 18); }
     private Box gear() { return new Box(bounds.right() - 18, bounds.y(), 18, 18); }

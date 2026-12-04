@@ -56,6 +56,75 @@ final class Browser {
 
     private int areaLeft, fullWidth;
 
+    /** Per-frame clickable bits of visible cards: favorite star and the "+" transfer button. */
+    private record Controls(Box star, Box plus, Display card, ItemStack favorite) {}
+    private final List<Controls> controls = new ArrayList<>();
+    private Controls plusHover;
+    private RecipeTransfer.Check plusCheck;
+    private String focusKey;
+    private String flashKey;
+    private long flashUntil;
+
+    /** Bare instance used only to draw recipe previews for the favorites panel. */
+    private Browser(Font font) {
+        this.font = font;
+        target = ItemStack.EMPTY;
+        recipes = List.of();
+    }
+
+    private static Browser previewer;
+
+    /** Floating recipe card next to a favorite; x is the anchor edge (left edge when toRight, right edge otherwise). */
+    static void preview(GuiGraphicsExtractor g, Font font, RecipeIndex.Recipe recipe, ItemStack result, int x, int y, boolean toRight) {
+        if (previewer == null || previewer.font != font) previewer = new Browser(font);
+        var p = previewer;
+        var layout = layoutOf(recipe);
+        int w = Math.max(layout.w() + 16, font.width(result.getHoverName()) + 34), h = layout.h() + 10 + 20;
+        int left = toRight ? x : x - w;
+        left = Math.clamp(left, 2, Math.max(2, g.guiWidth() - w - 2));
+        int top = Math.clamp(y - 4, 2, Math.max(2, g.guiHeight() - h - 2));
+        var box = new Box(left, top, w, h);
+        g.nextStratum();
+        box.fill(g, 0xf0101010);
+        box.outline(g, ACCENT);
+        stack(g, font, result, left + 4, top + 2, 17, false);
+        label(g, font, result.getHoverName().getString(), left + 24, top + 7, w - 28, TEXT);
+        p.target = result;
+        p.uses = false;
+        p.body = new Box(left + 4, top + 20, w - 8, layout.h() + 6);
+        p.controls.clear();
+        p.plusHover = null;
+        String time = recipe.kind() == RecipeIndex.Kind.COOKING ? BigDecimal.valueOf(recipe.ticks())
+                .divide(BigDecimal.valueOf(20)).stripTrailingZeros().toPlainString() : "";
+        var card = new Display(recipe, new ItemStack[recipe.ingredients().size()], p.matching(recipe.result()), time);
+        java.util.Arrays.fill(card.preferred(), ItemStack.EMPTY);
+        int cycle = (int) (System.nanoTime() / (ShelfConfig.v.cycleTenths * 100_000_000L));
+        p.drawCard(g, card, p.body, -1, -1, cycle, false);
+    }
+
+    /** Scroll to (and briefly outline) one exact recipe, e.g. when opened from favorites. */
+    void focus(String recipeKey) {
+        focusKey = recipeKey;
+    }
+
+    private void applyFocus() {
+        if (focusKey == null || recipes == null || recipes.isEmpty()) return;
+        String key = focusKey;
+        focusKey = null;
+        for (var category : categories) {
+            for (int i = 0; i < category.recipes().size(); i++) {
+                if (!key.equals(Favorites.key(category.recipes().get(i)))) continue;
+                station(category.key());
+                scroll = Math.clamp(i * (cardHeight + CARD_GAP), 0, maxScroll());
+                flashKey = key;
+                flashUntil = System.currentTimeMillis() + 1600;
+                int position = categories.indexOf(category);
+                if (position >= tabOffset + tabsPerPage) tabOffset = Math.max(0, position - tabsPerPage + 1);
+                return;
+            }
+        }
+    }
+
     Browser(Font font, ItemStack stack, boolean uses, int left, int right, int height) {
         this.font = font;
         target = stack.copy();
@@ -182,6 +251,7 @@ final class Browser {
     private int tabsWidth() { return Math.min(categories.size(), 8) * TAB_W + 12; }
 
     private Box closeButton() { return new Box(frame.right() - 23, frame.y() + 5, 17, 17); }
+    private Box itemStarButton() { return new Box(frame.right() - 42, frame.y() + 5, 17, 17); }
     private Box backButton() { return new Box(frame.x() + 6, frame.y() + 5, 17, 17); }
     private Box tab(int position) { return new Box(frame.x() + 6 + position * TAB_W, frame.y() + 26, TAB_W - 2, 19); }
     private Box tabBack() { return new Box(frame.right() - 41, frame.y() + 26, 16, 19); }
@@ -283,7 +353,11 @@ final class Browser {
     void draw(GuiGraphicsExtractor g, int left, int right, int fullWidth, int height, int mx, int my) {
         areaLeft = left;
         sync(right - left, height);
+        applyFocus();
         hotStack = ItemStack.EMPTY;
+        controls.clear();
+        plusHover = null;
+        plusCheck = null;
         g.nextStratum();
         if (ShelfConfig.v.dimBackground) g.fill(0, 0, fullWidth, height, 0x66000000);
         frame.fill(g, PANEL);
@@ -308,7 +382,7 @@ final class Browser {
             for (int i = 0; i < cards.size(); i++) {
                 int y = body.y() - scroll + i * (cardHeight + CARD_GAP);
                 if (y + cardHeight < body.y() || y > body.bottom()) continue;
-                drawCard(g, cards.get(i), new Box(body.x(), y, body.w(), cardHeight), mx, my, cycle);
+                drawCard(g, cards.get(i), new Box(body.x(), y, body.w(), cardHeight), mx, my, cycle, true);
             }
         }
         g.disableScissor();
@@ -319,7 +393,31 @@ final class Browser {
             g.fill(body.right() + 2, body.y(), body.right() + 4, body.bottom(), 0xff202020);
             g.fill(body.right() + 2, top, body.right() + 4, top + thumb, 0xff6a6a6a);
         }
-        if (!hotStack.isEmpty()) g.setTooltipForNextFrame(font, hotStack, mx, my);
+        if (plusHover != null) plusTooltip(g, mx, my);
+        else if (!hotStack.isEmpty()) g.setTooltipForNextFrame(font, hotStack, mx, my);
+        else for (var c : controls) {
+            if (c.star().contains(mx, my) && body.contains(mx, my)) {
+                g.setTooltipForNextFrame(text(Favorites.hasRecipe(c.favorite(), c.card().recipe()) ? "favorite.remove" : "favorite.add"), mx, my);
+            }
+        }
+    }
+
+    private void plusTooltip(GuiGraphicsExtractor g, int mx, int my) {
+        var lines = new ArrayList<Component>();
+        var check = plusCheck;
+        switch (check.status()) {
+            case READY -> {
+                lines.add(text("transfer.ready"));
+                lines.add(text("transfer.all").withColor(MUTED & 0xffffff));
+            }
+            case MISSING -> {
+                lines.add(text("transfer.missing").withColor(0xff6b6b));
+                for (var item : check.missingItems()) lines.add(Component.literal(" • ").append(item.getHoverName()).withColor(MUTED & 0xffffff));
+            }
+            case TOO_BIG -> lines.add(text("transfer.too_big").withColor(0xff6b6b));
+            case NO_GRID -> lines.add(text("transfer.no_grid").withColor(MUTED & 0xffffff));
+        }
+        g.setComponentTooltipForNextFrame(font, lines, mx, my);
     }
 
     private void drawHeader(GuiGraphicsExtractor g, int mx, int my) {
@@ -330,8 +428,12 @@ final class Browser {
         }
         stack(g, font, target, left, frame.y() + 5, 17, false);
         String title = target.getHoverName().getString() + " · " + text(uses ? "uses" : showingSources() ? "how_to_get" : "recipes").getString();
-        label(g, font, title, left + 21, frame.y() + 10, frame.right() - left - 51, TEXT);
+        label(g, font, title, left + 21, frame.y() + 10, frame.right() - left - 71, TEXT);
         button(g, font, closeButton(), "×", mx, my, false);
+        boolean starred = Favorites.hasItem(target);
+        button(g, font, itemStarButton(), "", mx, my, false);
+        g.centeredText(font, starred ? "★" : "☆", itemStarButton().x() + 9, itemStarButton().y() + 5, starred ? ACCENT : TEXT);
+        if (itemStarButton().contains(mx, my)) g.setTooltipForNextFrame(text(starred ? "favorite.item_remove" : "favorite.item_add"), mx, my);
         if (categories.isEmpty()) return;
         for (int i = 0; i < tabsPerPage && tabOffset + i < categories.size(); i++) {
             var category = categories.get(tabOffset + i);
@@ -375,9 +477,40 @@ final class Browser {
         };
     }
 
-    private void drawCard(GuiGraphicsExtractor g, Display card, Box box, int mx, int my, int cycle) {
+    private Display drawing;
+    private boolean[] drawingMissing;
+
+    private void drawCard(GuiGraphicsExtractor g, Display card, Box box, int mx, int my, int cycle, boolean interactive) {
         box.fill(g, CARD);
         var recipe = card.recipe();
+        drawing = card;
+        drawingMissing = null;
+        if (interactive) {
+            var favorite = !card.result().isEmpty() ? card.result() : recipe.result().isEmpty() ? ItemStack.EMPTY : recipe.result().getFirst();
+            var star = new Box(box.right() - 11, box.y() + 1, 10, 10);
+            Box plus = null;
+            if (RecipeTransfer.supports(recipe)) plus = new Box(box.right() - 13, box.bottom() - 13, 12, 12);
+            var c = new Controls(star, plus, card, favorite);
+            controls.add(c);
+            boolean visible = body.contains(mx, my);
+            boolean starred = Favorites.hasRecipe(favorite, recipe);
+            boolean starOver = visible && star.contains(mx, my);
+            g.text(font, starred ? "★" : "☆", star.x() + 1, star.y() + 1, starred ? ACCENT : starOver ? TEXT : 0xff7a7a7a, false);
+            if (plus != null) {
+                var check = RecipeTransfer.check(recipe);
+                boolean over = visible && plus.contains(mx, my);
+                int bg = check.ready() ? (over ? 0xff4f7a3a : 0xff3a5a2c) : check.status() == RecipeTransfer.Status.MISSING ? (over ? 0xff7a3a3a : 0xff4a2a2a) : 0xff333333;
+                plus.fill(g, bg);
+                plus.outline(g, 0xff111111);
+                g.centeredText(font, "+", plus.x() + 6, plus.y() + 2, check.ready() || check.status() == RecipeTransfer.Status.MISSING ? TEXT : 0xff777777);
+                if (over) {
+                    plusHover = c;
+                    plusCheck = check;
+                    drawingMissing = check.missing();
+                }
+            }
+            if (flashKey != null && System.currentTimeMillis() < flashUntil && flashKey.equals(Favorites.key(recipe))) box.outline(g, ACCENT);
+        }
         var layout = layoutOf(recipe);
         int ox = box.x() + (box.w() - layout.w()) / 2, oy = box.y() + (box.h() - layout.h()) / 2;
         long now = ShelfConfig.v.animations ? System.currentTimeMillis() : 0;
@@ -394,8 +527,8 @@ final class Browser {
                 arrow(g, ox + 62, oy + 19, -1);
                 result(g, card, ox + 94, oy + 14, mx, my, cycle);
                 if (recipe.kind() == RecipeIndex.Kind.SHAPELESS) {
-                    g.text(font, "⇄", box.right() - 11, box.y() + 3, MUTED, false);
-                    if (mx >= box.right() - 12 && mx < box.right() - 2 && my >= box.y() + 2 && my < box.y() + 12) {
+                    g.text(font, "⇄", box.x() + 3, box.y() + 3, MUTED, false);
+                    if (mx >= box.x() + 2 && mx < box.x() + 12 && my >= box.y() + 2 && my < box.y() + 12) {
                         g.setTooltipForNextFrame(text("shapeless"), mx, my);
                     }
                 }
@@ -437,6 +570,9 @@ final class Browser {
         var stack = i >= 0 && i < recipe.ingredients().size()
                 ? variant(recipe.ingredients().get(i), card.preferred()[i], cycle) : ItemStack.EMPTY;
         drawSlot(g, stack, x, y, SLOT_SIZE, mx, my, false);
+        if (drawing == card && drawingMissing != null && i >= 0 && i < drawingMissing.length && drawingMissing[i]) {
+            g.fill(x + 1, y + 1, x + SLOT_SIZE, y + SLOT_SIZE, 0x99d03030);
+        }
     }
 
     private void result(GuiGraphicsExtractor g, Display card, int x, int y, int mx, int my, int cycle) {
@@ -584,6 +720,22 @@ final class Browser {
         boolean left = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
         if (left) {
             if (closeButton().contains(x, y)) return false;
+            if (itemStarButton().contains(x, y)) {
+                Favorites.toggleItem(target);
+                return true;
+            }
+            if (body.contains(x, y)) {
+                for (var c : controls) {
+                    if (c.star().contains(x, y)) {
+                        Favorites.toggleRecipe(c.favorite(), c.card().recipe());
+                        return true;
+                    }
+                    if (c.plus() != null && c.plus().contains(x, y)) {
+                        // a successful transfer closes the window so the filled grid is visible
+                        return !RecipeTransfer.transfer(c.card().recipe(), event.hasShiftDown());
+                    }
+                }
+            }
             if (!history.isEmpty() && backButton().contains(x, y)) back();
             else if (categories.size() > tabsPerPage && tabBack().contains(x, y)) moveTabs(-1);
             else if (categories.size() > tabsPerPage && tabNext().contains(x, y)) moveTabs(1);
@@ -605,6 +757,10 @@ final class Browser {
         int delta = (int) Math.signum(-dy);
         if (y >= frame.y() + 26 && y < frame.y() + 45) moveTabs(delta);
         else scrollBy(delta * SCROLL_STEP);
+    }
+
+    ItemStack hovered(double mx, double my) {
+        return hotBox.contains(mx, my) ? hotStack : ItemStack.EMPTY;
     }
 
     int visibleCards() {

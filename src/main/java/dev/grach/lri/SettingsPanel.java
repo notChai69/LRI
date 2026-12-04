@@ -44,6 +44,9 @@ final class SettingsPanel {
         rows.add(new Toggle("settings.remember", () -> ShelfConfig.v.rememberSearch, b -> ShelfConfig.v.rememberSearch = b));
         rows.add(new Toggle("settings.highlight", () -> ShelfConfig.v.searchHighlight, b -> ShelfConfig.v.searchHighlight = b));
         rows.add(new Slider("settings.dim", 20, 95, () -> ShelfConfig.v.highlightDim, i -> ShelfConfig.v.highlightDim = i, i -> i + "%"));
+        rows.add(new Section("settings.favorites"));
+        rows.add(new Toggle("settings.favorites_panel", () -> ShelfConfig.v.favorites, b -> ShelfConfig.v.favorites = b));
+        rows.add(new Slider("settings.favorite_columns", 3, 24, () -> ShelfConfig.v.favoriteColumns, i -> ShelfConfig.v.favoriteColumns = i, String::valueOf));
         rows.add(new Section("settings.recipes"));
         rows.add(new Slider("settings.recipe_width", 180, 420, () -> ShelfConfig.v.recipeWidth, i -> ShelfConfig.v.recipeWidth = i, i -> i + " px"));
         rows.add(new Slider("settings.recipe_height", 120, 480, () -> ShelfConfig.v.recipeHeight, i -> ShelfConfig.v.recipeHeight = i, i -> i + " px"));

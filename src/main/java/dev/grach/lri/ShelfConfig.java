@@ -20,6 +20,9 @@ final class ShelfConfig {
         boolean rememberSearch = true;
         boolean searchHighlight = false;
         int highlightDim = 75;
+        // favorites (bookmarks) on the other side
+        boolean favorites = true;
+        int favoriteColumns = 9;
         // recipe window
         int recipeWidth = 220;
         int recipeHeight = 240;
@@ -77,6 +80,7 @@ final class ShelfConfig {
         if (v.side == null) v.side = Side.RIGHT;
         v.columns = Math.clamp(v.columns, 3, 24);
         v.cell = Math.clamp(v.cell, 17, 26);
+        v.favoriteColumns = Math.clamp(v.favoriteColumns, 3, 24);
         v.highlightDim = Math.clamp(v.highlightDim, 20, 95);
         v.recipeWidth = Math.clamp(v.recipeWidth, 180, 420);
         v.recipeHeight = Math.clamp(v.recipeHeight, 120, 480);

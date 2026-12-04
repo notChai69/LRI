@@ -248,5 +248,21 @@
   "lri.settings.reset": "Reset",
   "lri.settings.done": "Done",
   "lri.highlight_hint": "Double-click: highlight matches in inventory",
-  "lri.highlight_on": "Inventory highlight on (double-click to turn off)"
+  "lri.highlight_on": "Inventory highlight on (double-click to turn off)",
+  "key.lri.favorite": "Add to favorites",
+  "lri.favorites": "Favorites",
+  "lri.favorites.empty": "Press ☆ on a recipe to pin it, or A over any item. Drag to reorder, Shift+click to remove.",
+  "lri.favorite.add": "Pin this recipe to favorites",
+  "lri.favorite.remove": "Unpin from favorites",
+  "lri.favorite.item_add": "Add item to favorites (A)",
+  "lri.favorite.item_remove": "Remove item from favorites",
+  "lri.transfer.ready": "Lay the recipe out in the crafting grid",
+  "lri.transfer.all": "Shift+click: as many as you can craft",
+  "lri.transfer.missing": "Missing items:",
+  "lri.transfer.too_big": "Doesn't fit this grid — needs a crafting table",
+  "lri.transfer.no_grid": "Open a crafting table to lay this out",
+  "lri.transfer.full": "No room in the inventory to clear the grid",
+  "lri.settings.favorites": "Favorites",
+  "lri.settings.favorites_panel": "Show favorites panel",
+  "lri.settings.favorite_columns": "Favorites columns"
 }
